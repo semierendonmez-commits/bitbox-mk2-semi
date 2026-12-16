@@ -61,15 +61,16 @@ def build(image, sd, actions, repl="micro.repl", bank2=None):
              f"$bin=@{image}", f"$repl=@{os.path.join(SIM, repl)}", f"include @{os.path.join(SIM, 'boot.resc')}"]
     if bank2:                                            # flash bank 2 as the card loader would leave it (JOEBOX)
         lines.append(f"sysbus LoadBinary @{os.path.abspath(bank2)} 0x08100000")
-    if repl == "mk2.repl" and os.environ.get("SIM_ZERO_RAM") != "1":
+    if repl.startswith("mk2") and os.environ.get("SIM_ZERO_RAM") != "1":
         # a unit starts with garbage in RAM (or the last run's data after a reset), Renode with zeros: fill DTCM and
         # AXI SRAM with a pattern so code that reads its state before setting it fails here too (sK's black screen)
         lines.append('python "b=self.Machine.SystemBus; [b.WriteDoubleWord(a, (a * 2654435761) & 0xffffffff) for a in '
                      'list(range(0x20000000, 0x20020000, 4)) + list(range(0x24000000, 0x24080000, 4))]"')
-    keys = BUTTONS if repl == "micro.repl" else MK2_BUTTONS if repl == "mk2.repl" else BB_BUTTONS
+    keys = BUTTONS if repl == "micro.repl" else MK2_BUTTONS if repl.startswith("mk2") else BB_BUTTONS
     for port, pin in keys.values():
         lines.append(f"sysbus.{port} OnGPIO {pin} true")
-    sdr = {"micro.repl": "sd.resc", "mk2.repl": "sd_mk2.resc"}.get(repl, "sd_blackbox.resc")   # diskio hooks per image
+    sdr = {"micro.repl": "sd.resc", "mk2.repl": "sd_mk2.resc"}.get(repl, "sd_mk2.resc" if repl.startswith("mk2")
+                                                                   else "sd_blackbox.resc")   # diskio hooks per image
     lines += [l.replace("$simdir", SIM).replace("$sdimg", sd) for l in body(os.path.join(SIM, sdr))]
     for u in (x for x in UARTS if not (repl != "micro.repl" and x == "lpuart1")):   # serial output -> out/sim/uart_<name>.txt
         lines.append(f"sysbus.{u} CreateFileBackend @{os.path.join(OUT, 'uart_' + u + '.txt')} true")
@@ -110,8 +111,8 @@ def build(image, sd, actions, repl="micro.repl", bank2=None):
             lines.append(f'python "self.Machine[\'sysbus.audioDma\'].InputFrom(5, \'{os.path.abspath(actions[i + 1])}\')"')
             i += 2
         elif act == "set":                                   # set <id> <value>: settings store (app +0x7fd0) entry
-            settings = "0x24015170 + 0x7ed0" if repl == "mk2.repl" else "0x24013cb0 + 0x7fd0"   # MK2: app 0x24015170
-            lines.append(f'python "import sdhook; sdhook.store_set(self.Machine.SystemBus, {settings}, {actions[i + 1]}, {actions[i + 2]})"')
+            settings = "0x24015170 + 0x7ed0" if repl.startswith("mk2") else "0x24013cb0 + 0x7fd0"   # MK2: app 0x24015170
+            lines.append(f'python "import sys; sys.path.append(\'{SIM}\'); import sdhook; sdhook.store_set(self.Machine.SystemBus, {settings}, {actions[i + 1]}, {actions[i + 2]})"')
             i += 3
         elif act == "midi":                                  # midi <hex bytes, e.g. 903c64>: into both MIDI ins
             data = bytes.fromhex(actions[i + 1])
@@ -167,7 +168,7 @@ def build(image, sd, actions, repl="micro.repl", bank2=None):
             lines.append('python "import prof; prof.report()"' if arg == "report" else f'python "import prof; prof.phase(\'{arg}\')"')
             i += 2
         elif act == "store":                                 # store <store addr> <id> <value>: any parameter store
-            lines.append(f'python "import sdhook; sdhook.store_set(self.Machine.SystemBus, {actions[i + 1]}, {actions[i + 2]}, {actions[i + 3]})"')
+            lines.append(f'python "import sys; sys.path.append(\'{SIM}\'); import sdhook; sdhook.store_set(self.Machine.SystemBus, {actions[i + 1]}, {actions[i + 2]}, {actions[i + 3]})"')
             i += 4
         elif act == "mips":                                  # mips <n>: simulated CPU speed (Renode default 100)
             lines.append(f"cpu PerformanceInMips {actions[i + 1]}")
@@ -219,6 +220,9 @@ def build(image, sd, actions, repl="micro.repl", bank2=None):
                          f'c.GetRegisterUnsafe(7).RawValue, c.GetRegisterUnsafe(8).RawValue, b.ReadDoubleWord(c.GetRegisterUnsafe(4).RawValue + 0x18), '
                          f'c.SP.RawValue))"')
             i += 3
+        elif act == "raw":                                   # raw <monitor line>: as it is
+            lines.append(actions[i + 1])
+            i += 2
         elif act == "py":                                    # py <monitor python>: raw monitor python line
             lines.append('python "' + actions[i + 1] + '"')
             i += 2

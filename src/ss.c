@@ -18,6 +18,7 @@
  *   IDR, PC2 / PC3 active low, polled per block), MIDI in (the UARTs' receive ISR, HAL RxISR pointer 0x0804e9c9 at
  *   its two set-up sites, replaced by ss_rx_isr; MIDI clock never wakes it) unless MIDI Wake is Off (Saver page): then
  *   MIDI notes / trigs neither wake it nor hold it off. A MIDI byte also flashes a dot in the corner.
+ * - The pad grid (layer 2, every frame): each pad whose generator is on shows it on the pad (pad_panels).
  * - HOME + INFO together: the saver now (also with Saver Off); the next key, touch (or MIDI, with MIDI Wake) wakes.
  *   The keys reach the UI through ss_key (the key poll's HAL_GPIO_ReadPin, 0x080419da): a press is held back 50 ms,
  *   so pressed together neither does its own job (no page change under the saver); while the saver runs, and for a
@@ -587,6 +588,122 @@ static void ov_rect(uint16_t *fb, int x0, int y0, int x1, int y1, uint16_t c)
             fb[y * W + x] = c;
 }
 
+/* --- a 3 x 5 pixel font (own) for the pads' generator panels --------------------------------------------------- */
+static const char font_chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/:!>-.=";
+static const uint16_t font_bits[] = {
+    0x7b6f, 0x2c97, 0x73e7, 0x73cf, 0x5bc9, 0x79cf, 0x79ef, 0x7252, 0x7bef, 0x7bcf, 0x2bed, 0x6bae,
+    0x3923, 0x6b6e, 0x79a7, 0x79a4, 0x396b, 0x5bed, 0x7497, 0x126a, 0x5bad, 0x4927, 0x5fed, 0x6b6d,
+    0x2b6a, 0x6ba4, 0x2b73, 0x6bad, 0x388e, 0x7492, 0x5b6f, 0x5b6a, 0x5bfd, 0x5aad, 0x5a92, 0x72a7,
+    0x12a4, 0x0410, 0x2482, 0x4454, 0x01c0, 0x0002, 0x0e38,
+};
+
+static void ov_text(uint16_t *fb, int x, int y, const char *t, uint16_t c)
+{
+    for (; *t && x + 3 <= W; t++, x += 4) {
+        int g = -1;
+        for (int k = 0; font_chars[k]; k++)
+            if (font_chars[k] == *t) {
+                g = k;
+                break;
+            }
+        if (g < 0)
+            continue;                                   /* a space, or a character the font lacks */
+        unsigned b = font_bits[g];
+        for (int r = 0; r < 5; r++)
+            for (int col = 0; col < 3; col++)
+                if (b >> (14 - r * 3 - col) & 1u)
+                    fb[(y + r) * W + x + col] = c;
+    }
+}
+
+static char *put_s(char *o, const char *s)
+{
+    while (*s)
+        *o++ = *s++;
+    return o;
+}
+
+static char *put_n(char *o, int v)
+{
+    char t[8];
+    int n = 0;
+    if (v < 0) {
+        *o++ = '-';
+        v = -v;
+    }
+    do
+        t[n++] = (char)('0' + v % 10);
+    while ((v /= 10) && n < 7);
+    while (n)
+        *o++ = t[--n];
+    return o;
+}
+
+/* the grid (screen id 2 at app +0x7ee4: 2 grid, 6 waveform, 24 pad pages; sim): every pad whose generator is on
+   shows it on the pad, around the pad's name (tiles 63 x 54 from x 2 + 64 col, y 21 + 55 (3 - row); the name uses
+   y +5..+36): on top the algorithm, Steps / Hits, Rotate; below Rate, Var, Prob, then Cond, Vel and Proc (Breakcut)
+   or the Resp Pad (Call+Resp), and the cycle (steps, hits, the playhead while it runs) */
+int gen_pad_info(int l, int *out, uint32_t *shown);
+const char *gen_algo_name(int a);
+const char *gen_cond_name(int c);
+const char *gen_proc_name(int p);
+const char *gen_rate_name(int r);
+#define SCREEN_ID (*(volatile uint8_t *)(0x24015170u + 0x7ee4u))    /* [mk2] 2 = the pad grid */
+#define GRID_SCREEN 2u
+
+static void pad_panels(uint16_t *fb)
+{
+    const uint16_t box = 0x8000u | (2u << 10) | (2u << 5) | 3u, white = 0xffffu,
+                   acc = 0x8000u | (2u << 10) | (26u << 5) | 30u, mid = 0x8000u | (14u << 10) | (14u << 5) | 15u,
+                   dim = 0x8000u | (6u << 10) | (6u << 5) | 7u;
+    for (int l = 0; l < 16; l++) {
+        int v[12];
+        uint32_t m;
+        if (!gen_pad_info(l, v, &m))
+            continue;
+        int x0 = 2 + 64 * (l & 3), y0 = 21 + 55 * (3 - (l >> 2));
+        char t[20], *o;
+        o = put_s(t, gen_algo_name(v[0]));             /* EUCL 16/4 R0 */
+        *o++ = ' ';
+        o = put_n(o, v[1]);
+        *o++ = '/';
+        o = put_n(o, v[2]);
+        *o++ = ' ';
+        *o++ = 'R';
+        o = put_n(o, v[3]);
+        *o = 0;
+        ov_rect(fb, x0, y0, x0 + (int)(o - t) * 4 + 1, y0 + 5, box);
+        ov_text(fb, x0 + 1, y0, t, acc);
+        ov_rect(fb, x0, y0 + 37, x0 + 63, y0 + 54, box);
+        o = put_s(t, gen_rate_name(v[4]));             /* 1/16 V50 P100 */
+        o = put_s(o, " V");
+        o = put_n(o, v[5]);
+        o = put_s(o, " P");
+        o = put_n(o, v[6]);
+        *o = 0;
+        ov_text(fb, x0 + 1, y0 + 38, t, white);
+        o = put_s(t, gen_cond_name(v[8]));             /* ALW VL100 CLASS / R>6 */
+        o = put_s(o, " VL");
+        o = put_n(o, v[7]);
+        if (v[0] == 2) {
+            *o++ = ' ';
+            o = put_s(o, gen_proc_name(v[9]));
+        } else if (v[0] == 3 && v[10]) {
+            o = put_s(o, " R>");
+            o = put_n(o, v[10]);
+        }
+        *o = 0;
+        ov_text(fb, x0 + 1, y0 + 44, t, white);
+        int n = v[1], cw = 61 / n;                      /* the cycle */
+        cw = cw < 1 ? 1 : cw;
+        for (int i = 0; i < n && i * cw < 61; i++) {
+            uint16_t c = i == v[11] ? white : (m >> i & 1) ? acc : dim;
+            ov_rect(fb, x0 + 1 + i * cw, y0 + 50, x0 + 1 + i * cw + (cw > 2 ? cw - 1 : cw), y0 + 53, c);
+        }
+        (void)mid;
+    }
+}
+
 static void overlay(uint16_t *fb)
 {
     static const uint16_t bar_c[4] = {
@@ -632,6 +749,8 @@ static void overlay(uint16_t *fb)
         else
             ov_rect(fb, x, 9, x + 5, 10, bar_c[k]);
     }
+    if (SCREEN_ID == GRID_SCREEN)
+        pad_panels(fb);
 }
 
 int ss_set_address(void *h, uint32_t addr, unsigned layer)

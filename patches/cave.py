@@ -25,12 +25,14 @@ Builds (portkit's micro history up to pkZD: portkit-micro CHANGELOG.md):
   O = Breakcut follows the break's bars, Mono while cutting, slices by position; status bar meters; HOME + INFO saver
   P = GEN per pad (a Gen tab on every pad, Var, saved with the preset; 16 generators); saver keys swallowed, layers
       kept, MIDI Wake; status bar meters from the selected pad (app +0x14)
+  Q = GEN under MIDI clock: a small step back of the song position is no jump (steps played twice in sP); every
+      pad's generator shown on the pad in the grid
 """
 import os
 
 from thumb import ROOT, STOCK_END, bl, symbols
 
-BUILD = os.environ.get("SEMI_TAG", "P").encode()   # SEMI_TAG: test builds (sT1 ..)
+BUILD = os.environ.get("SEMI_TAG", "Q").encode()   # SEMI_TAG: test builds (sT1 ..)
 
 
 def slot(text, size=16):

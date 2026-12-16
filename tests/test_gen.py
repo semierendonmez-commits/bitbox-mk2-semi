@@ -523,5 +523,42 @@ check("gen_lane_view: pad 6 only; 12 steps, at step 5, hits 0 4 8",
       views == [0] * 5 + [1] + [0] * 10 and e.r32(nb) == 12 and e.r32(pb) == 5 and e.r32(hb) == 0x111,
       (views, e.r32(nb), e.r32(pb), hex(e.r32(hb))))
 
+# 16. gen_pad_info (the grid's panels): the pad's settings, its step and hits while it runs
+info = e.new(48)
+sh = e.new(4)
+r5 = e.call(SYM["gen_pad_info"], 5, info, sh)
+v = list(struct.unpack("<12i", e.mu.mem_read(info, 48)))
+r0 = e.call(SYM["gen_pad_info"], 0, info, sh)
+check("gen_pad_info: pad 6 Euclid 12/3 R0, 1/16, Var 50, Prob 100, Vel 100, Always, at step 5, hits 0 4 8; pad 1: Off",
+      r5 == 1 and v == [1, 12, 3, 0, 1, 50, 100, 100, 0, 1, 0, 5] and e.r32(sh) == 0x111 and r0 == 0, (r5, v, r0))
+names = [e.cstr(e.call(SYM["gen_algo_name"], 2)), e.cstr(e.call(SYM["gen_cond_name"], 10)),
+         e.cstr(e.call(SYM["gen_proc_name"], 1)), e.cstr(e.call(SYM["gen_rate_name"], 4))]
+check("panel names: BREAK, FILL, CLASS, 1/16T", names == ["BREAK", "FILL", "CLASS", "1/16T"], names)
+
+# 17. MIDI clock jitter: the song position steps back a few ticks when a clock comes late (the engine sets it to the
+#     clock count); that is no jump: no step played twice. 1/16 every step, the position going 0, 10, .. with a step
+#     back of 4 ticks right after every step boundary
+reset()
+lane(0, algo=1, steps=16, hits=16)
+sset(0x1D1, 1)
+t = 0
+pos_seq = []
+while t < 2 * BAR:
+    pos_seq.append(t)
+    if t % 240 in (0, 10) and t >= 240:
+        pos_seq.append(t - 4)                              # late clock: a few ticks back
+    t += 10
+for p in pos_seq:
+    now[0] = p
+    e.w32(eng + 0x30, p)
+    e.call(SYM["gen_tick"])
+st = [t // 240 for t, c, v in ons()]
+check("jittery clock (4 ticks back after every step): every 1/16 once, none twice (sP played them twice)",
+      st == list(range(32)), st)
+notes.clear()
+run(0, 40)                                                  # MIDI Start: a real jump back still restarts
+s0 = [t for t, c, v in ons()]
+check("a jump back of more than a 1/16 (Start) still restarts on the step", len(s0) == 1 and s0[0] < 40, s0)
+
 print(f"\n{'FAILED: ' + str(failures) if failures else 'all passed'}")
 sys.exit(1 if failures else 0)

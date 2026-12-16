@@ -17,7 +17,12 @@ bufs = {}                                                  # buffer address -> (
 
 
 def open_image(path):
-    _f[0] = FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read)
+    _f[0] = FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)
+
+
+def ensure(path):                                          # Renode 1.17 runs hooks in their own Python scope
+    if _f[0] is None:
+        open_image(path)
 
 
 def _reg(cpu, n):

@@ -13,9 +13,9 @@ address translation; the UI is placed anew for the MK2's screens and its two key
 > Unofficial. Not affiliated with or supported by 1010music. Running modified firmware is at your own risk and may
 > affect your warranty. Keep your stock `BITBOXMK2.bin` and flash it back before sending a unit in for service.
 
-## Status: build 2.3.4-sP
+## Status: build 2.3.4-sQ
 
-**sN and sO run on a unit** (hardware tests, 2026-11-03 / 04). The features themselves are
+**sN, sO and sP run on a unit** (hardware tests, 2026-11-03 .. 12-16). The features themselves are
 **emulation** = verified in the Unicorn tests and the Renode simulation of the MK2; hardware checks per feature follow.
 
 | Feature | Where on the MK2 | Status |
@@ -48,12 +48,14 @@ address translation; the UI is placed anew for the MK2's screens and its two key
 | **Quantize**: the pitch of pads played from a CV input snaps to a scale (11 scales, root C..B) | Tools → More → Page: Quantize | emulation (Unicorn) |
 | **GEN generative sequencer — every pad its own generator** (sP): Gen (Off, Euclid, Breakcut, Call+Resp, Evolve, Drummap, Random, Acid, Turing, Learn), Steps, Hits, Rotate, Rate, **Var** (the algorithm's amount), Prob %, Vel; Cond, Proc, Resp Pad; saved with the preset; plays on the MK2 clock (internal or MIDI) | pad → INFO → INFO → **Gen** tab (Granular pads: end of Conf) | emulation (Unicorn: every algorithm, Var, condition; Renode: Gen page, pads play) |
 | GEN globals: Run, Fill, Seed / Epoch, Turn, Learn / Scale, Range, Cut / Rolls, Recut, Mutate | Tools → More → Gen 1–4 | emulation |
+| **GEN on the pads**: each pad with a generator shows it in the grid (algorithm, Steps / Hits / Rotate, Rate, Var, Prob, Cond, Vel, Proc or Resp Pad, the cycle with its playhead) | pad grid | emulation (Renode screenshots) |
+| **GEN follows a jittery MIDI clock** (a late clock's small step back is no jump: no step twice) | MIDI clock in | emulation (Renode with +-4 ms jitter, Unicorn) |
 | **Delay type Codec** (ADPCM generation loss, frame loss), **Fidelity Phone / ADPCM / u-Law** | FX1 → INFO; pad Conf list | emulation (Unicorn) |
 | **MOD sources CHAOS, RAND, NET** | pad → MOD page → Source | emulation (Unicorn) |
 | **Saver views** Barcode / Matrix / Rain / Pulse; **colour themes** (10) | Tools → More → Saver | emulation (Renode screenshots) |
 | Status bar live meters: the selected pad's GEN cycle (steps, hits, playhead), a dot per running generator (white on a hit), the selected pad's ENV / CHAOS / RAND / NET once routed | every page, top right | emulation (Renode) |
 | **HOME + INFO** = screen saver now (the two keys do nothing else; the screen stays the saver's) | any page | emulation (Renode + Unicorn) |
-| Splash / Menu version **semi mod 2.3.4-sP** | boot, Menu lower right | emulation |
+| Splash / Menu version **semi mod 2.3.4-sQ** | boot, Menu lower right | emulation |
 
 Not ported yet: the recording sends / monitor (recmon.c), pads 9–16 (not needed: the MK2 has 16 pads).
 
@@ -107,7 +109,7 @@ cp out/fidelity+pages+sound+reverb+fixes+master+fx+fx3+ss+modsrc+ui+gen+cave/BIT
     wait 10 shot pads tap 30 210 0.15 wait 0.8 press K1 wait 1 press K1 wait 1 shot params
 ```
 
-Keys: `K0` = HOME (PC2), `K1` = INFO (PC3). Touch in screen coordinates (320 x 240, y from the top). The encoder is
+Renode 1.17 (its H743 has a DWT of its own): `--repl mk2_r17.repl`. Keys: `K0` = HOME (PC2), `K1` = INFO (PC3). Touch in screen coordinates (320 x 240, y from the top). The encoder is
 not modelled yet. See `sim/README.md` (portkit's micro notes) and the MK2 notes in `re/symbols-mk2.md`.
 
 ### Porting more from portkit

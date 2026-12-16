@@ -4,6 +4,19 @@
 
 Builds for the **bitbox MK2** on top of the stock firmware **2.3.4**, named `2.3.4-s<build>`.
 
+### 2.3.4-sQ (2026-12-16)
+
+From the hardware test of sP (Gen tab, HOME + INFO and the key delay fine):
+- **Fix: GEN under MIDI clock stumbled.** The MK2 interpolates the song position between MIDI clocks and sets it to
+  the clock count on every clock, so a clock that comes a little late moves the position back a few ticks. GEN took
+  that for a jump and played the step again: doubled hits, rolls cut off, notes cut short, a lurching flow (sim,
+  +-4 ms clock jitter: 46 hits where 21 belong). A step back of up to a 1/16 is now held; Start, a loop or a new
+  song position still restart on the step.
+- **Every pad shows its generator in the grid**: on top the algorithm, Steps / Hits and Rotate; at the bottom Rate,
+  Var, Prob, then Cond, Vel and Breakcut's Proc (or Call+Resp's Resp Pad), and the cycle: its steps, the hits and,
+  while it runs, the playhead. The pad's name stays readable in the middle.
+- Simulation: runs on Renode 1.17 (sim/mk2_r17.repl; the SD hooks as single expressions with their own imports).
+
 ### 2.3.4-sP (2026-11-04)
 
 - **Every pad has its own generator** (GEN redesigned): select a pad, INFO → INFO → the new **Gen** tab (the place

@@ -32,6 +32,8 @@
  *   Learn      a Markov chain of the gaps the grid taught (Learn On, hits on this pad).
  * Step conditions (on every hit): A:B plays on the A-th of every B cycles (cycle = Steps steps), Fill / !Fill with Fill
  * on / off, First / !First on the first cycle after Run (or not); then Prob %.
+ * The grid shows each pad's generator on the pad (ss.c pad_panels, from gen_pad_info).
+ * MIDI clock: the engine's song position steps back a few ticks when a clock comes late; that is held, not a jump.
  * Epoch (EPOCH-lite): a long arc of N bars: the first quarter at half density, the second at 3/4, then full, the last
  * bar a fill. Turn: the last beat of every 8 / 16 / 32 bars turns (roll, stutter, drop, fill).
  */
@@ -1200,6 +1202,44 @@ static void cut_restore(uint8_t *eng, volatile struct lane *ln)
 }
 
 
+/* A pad's generator for the grid (ss.c draws it on the pad): its settings, and while it runs the step and the hits
+   (0: the pad's generator is Off). out: algo, steps, hits, rotate, rate, var, prob, vel, cond, proc, resp, step (-1
+   when not running), the cycle's hits (bits). Names: gen_algo_name / gen_rate_name / gen_cond_name / gen_proc_name. */
+int gen_pad_info(int l, int *out, uint32_t *shown)
+{
+    struct cfg c;
+    if (l < 0 || l >= NL || !read_cfg(l, &c))
+        return 0;
+    volatile struct gen *g = GS;
+    int run = g->magic == GMAGIC && ENGINE && setting(P_RUN) == 1 && g->running;
+    out[0] = c.algo;
+    out[1] = c.n;
+    out[2] = c.hits;
+    out[3] = c.rot;
+    out[4] = c.rate;
+    out[5] = c.var;
+    out[6] = c.prob;
+    out[7] = c.vel;
+    out[8] = c.cond;
+    out[9] = c.proc;
+    out[10] = c.resp;
+    out[11] = run ? (int)(g->lane[l].step % c.n) : -1;
+    *shown = run ? g->lane[l].shown : 0;
+    return 1;
+}
+
+static const char *const algo_short[] = {"OFF", "EUCL", "BREAK", "CALL", "EVOLV", "DRUM", "RAND", "ACID", "TURNG",
+                                         "LEARN"};
+static const char *const cond_short[] = {"ALW", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4",
+                                         "FILL", "!FILL", "FIRST", "!FRST"};
+static const char *const proc_short[] = {"BASIC", "CLASS", "CHOOS", "JUNGL", "WARP", "SQPSH", "CAGE", "TIMEL",
+                                         "PERM", "THRSH"};
+static const char *const rate_short[] = {"1/32", "1/16", "1/8", "1/4", "1/16T", "1/8T"};
+const char *gen_algo_name(int a) { return a >= 0 && a < NALGO ? algo_short[a] : "?"; }
+const char *gen_cond_name(int c) { return c >= 0 && c < NCOND ? cond_short[c] : "?"; }
+const char *gen_proc_name(int p) { return p >= 0 && p < NPROC ? proc_short[p] : "?"; }
+const char *gen_rate_name(int r) { return r >= 0 && r < NRATE ? rate_short[r] : "?"; }
+
 /* --- per audio block (master_dist) --------------------------------------------------------------------------------- */
 /* Turing (after the Music Thing Turing Machine; the fork's gen_turing.cpp): a 16-bit shift register clocked once a
    step; bit Steps - 1 comes back into bit 0, flipped with a chance set by Lock (+100 never: a loop of Steps steps,
@@ -1338,6 +1378,14 @@ void gen_tick(void)
     }
     int32_t ticks = *(volatile int32_t *)(eng + E_TICKS);
     int run = setting(P_RUN) == 1;
+    /* Under MIDI clock the engine interpolates the song position between clocks and sets it to the clock count on
+       each clock, so a slightly late clock moves it back a few ticks (sim: 1..4 ticks with +-4 ms of clock jitter).
+       Taken as a jump, that replayed the current step (double hits, cut rolls, notes cut short). A small step back
+       is held at the last position instead; only more than a 1/16 back (Start, a loop, a new song position) or more
+       than 4 beats forward is a jump. */
+    int32_t back = g->last_ticks - ticks;
+    if (back > 0 && back <= 240 && g->running)
+        ticks = g->last_ticks;
     int jumped = ticks < g->last_ticks || ticks - g->last_ticks > 4 * TPB;
     g->last_ticks = ticks;
 
